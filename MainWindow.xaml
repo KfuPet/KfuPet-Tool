@@ -109,6 +109,29 @@
                         Margin="8,0,0,0" Padding="12,6"
                         IsEnabled="{Binding IsConnected}"/>
 
+                <StackPanel Grid.Column="5" Orientation="Horizontal" HorizontalAlignment="Right"
+                            VerticalAlignment="Center" Margin="16,0,12,0">
+                    <TextBlock Text="背景色" Style="{StaticResource FieldLabel}" Margin="0,0,6,0"/>
+                    <ComboBox Width="120" ItemsSource="{Binding BackgroundColorOptions}"
+                              SelectedItem="{Binding SelectedBackgroundColor}"
+                              IsEnabled="{Binding IsConnected}" VerticalContentAlignment="Center"
+                              ToolTip="选择后会立即应用到桌宠窗口">
+                        <ComboBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border Width="14" Height="14" CornerRadius="3" Margin="0,0,6,0"
+                                            Background="{Binding Preview}"
+                                            BorderBrush="{StaticResource LineBrush}" BorderThickness="1"/>
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                    </ComboBox>
+                    <Button Content="重置" Command="{Binding ResetBackgroundColorCommand}"
+                            Style="{StaticResource PanelHeaderButton}" Margin="6,0,0,0"
+                            IsEnabled="{Binding IsConnected}"/>
+                </StackPanel>
+
                 <Border Grid.Column="6" CornerRadius="12" Background="{StaticResource SurfaceAltBrush}"
                         BorderBrush="{StaticResource LineBrush}" BorderThickness="1"
                         Padding="11,4" VerticalAlignment="Center">

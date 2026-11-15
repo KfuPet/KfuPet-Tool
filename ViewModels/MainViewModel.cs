@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Timers;
 using System.Windows;
+using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KfuPet.Ipc.Client;
@@ -29,6 +30,17 @@ namespace KfuPet_Tool.ViewModels
 
         [ObservableProperty]
         private bool _isDebugSkeleton;
+
+        /// <summary>
+        /// 可选背景色预设，第一项为透明（恢复默认）。
+        /// </summary>
+        public ObservableCollection<BackgroundColorOption> BackgroundColorOptions { get; } = new();
+
+        /// <summary>
+        /// 当前选中的背景色，选择后立即应用到桌宠窗口。
+        /// </summary>
+        [ObservableProperty]
+        private BackgroundColorOption? _selectedBackgroundColor;
 
         [ObservableProperty]
         private string _statusMessage = "未连接";
@@ -58,11 +70,18 @@ namespace KfuPet_Tool.ViewModels
         public MainViewModel()
         {
             _pipeClient = new SkeletonPipeClient();
+            BuildBackgroundColorOptions();
+            SelectedBackgroundColor = BackgroundColorOptions[0];
             ScanPipes();
         }
 
         partial void OnIsConnectedChanged(bool value)
         {
+            if (!value && BackgroundColorOptions.Count > 0)
+            {
+                // 断开时服务端会恢复透明，选项同步回“透明”；此时 IsConnected 为 false，不会触发应用
+                SelectedBackgroundColor = BackgroundColorOptions[0];
+            }
             PreviewUpdated?.Invoke(this, EventArgs.Empty);
         }
 
@@ -86,6 +105,16 @@ namespace KfuPet_Tool.ViewModels
             {
                 _ = LoadAttachmentsForBoneAsync(value);
             }
+        }
+
+        partial void OnSelectedBackgroundColorChanged(BackgroundColorOption? value)
+        {
+            if (value == null || !IsConnected)
+            {
+                return;
+            }
+
+            _ = ApplyBackgroundColorValueAsync(value.Value);
         }
 
         private void RaisePreviewUpdated()
@@ -209,6 +238,38 @@ namespace KfuPet_Tool.ViewModels
         {
             var delta = currentValue - initialValue;
             return Math.Abs(delta) < 0.000001 ? 0 : Math.Round(delta, 6);
+        }
+
+        /// <summary>
+        /// 构建背景色预设：透明排第一，其余为常用纯色与半透明黑。
+        /// </summary>
+        private void BuildBackgroundColorOptions()
+        {
+            BackgroundColorOptions.Add(CreateColorOption("透明", "Transparent"));
+            BackgroundColorOptions.Add(CreateColorOption("白色", "#FFFFFFFF"));
+            BackgroundColorOptions.Add(CreateColorOption("浅灰", "#FFE8E8EC"));
+            BackgroundColorOptions.Add(CreateColorOption("深灰", "#FF202026"));
+            BackgroundColorOptions.Add(CreateColorOption("黑色", "#FF000000"));
+            BackgroundColorOptions.Add(CreateColorOption("半透明黑", "#80000000"));
+            BackgroundColorOptions.Add(CreateColorOption("红色", "#FFFF4D4F"));
+            BackgroundColorOptions.Add(CreateColorOption("橙色", "#FFFFA940"));
+            BackgroundColorOptions.Add(CreateColorOption("黄色", "#FFFFE066"));
+            BackgroundColorOptions.Add(CreateColorOption("绿色", "#FF52C41A"));
+            BackgroundColorOptions.Add(CreateColorOption("蓝色", "#FF1890FF"));
+            BackgroundColorOptions.Add(CreateColorOption("粉色", "#FFFF85C0"));
+        }
+
+        private static BackgroundColorOption CreateColorOption(string name, string value)
+        {
+            var color = string.Equals(value, "Transparent", StringComparison.OrdinalIgnoreCase)
+                ? Colors.Transparent
+                : (Color)ColorConverter.ConvertFromString(value)!;
+            return new BackgroundColorOption
+            {
+                Name = name,
+                Value = value,
+                Preview = new SolidColorBrush(color)
+            };
         }
 
         [RelayCommand]
@@ -852,6 +913,44 @@ namespace KfuPet_Tool.ViewModels
             {
                 Log($"设置调试线框失败：{ex.Message}");
                 IsDebugSkeleton = !IsDebugSkeleton;
+            }
+        }
+
+        /// <summary>
+        /// 把选中的背景色应用到桌宠窗口，便于检查角色图片边缘与透明通道。
+        /// </summary>
+        private async Task ApplyBackgroundColorValueAsync(string value)
+        {
+            try
+            {
+                var ok = await Task.Run(() => _pipeClient.SetBackgroundColor(value));
+                Log(ok ? $"已设置桌宠背景色：{value}" : "设置桌宠背景色失败");
+            }
+            catch (Exception ex)
+            {
+                Log($"设置桌宠背景色失败：{ex.Message}");
+            }
+        }
+
+        /// <summary>
+        /// 恢复桌宠窗口的透明背景。
+        /// </summary>
+        [RelayCommand]
+        private void ResetBackgroundColor()
+        {
+            if (!IsConnected) return;
+
+            var transparent = BackgroundColorOptions.FirstOrDefault(o => o.Value == "Transparent");
+            if (transparent == null) return;
+
+            if (SelectedBackgroundColor == transparent)
+            {
+                // 已经选中透明时不会再触发选择变更，直接发送一次恢复命令
+                _ = ApplyBackgroundColorValueAsync(transparent.Value);
+            }
+            else
+            {
+                SelectedBackgroundColor = transparent;
             }
         }
 
