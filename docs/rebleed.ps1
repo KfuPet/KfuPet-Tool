@@ -1,4 +1,4 @@
-﻿﻿<#
+﻿<#
 .SYNOPSIS
     从角色原画重切部位图，为关节补出血（重叠），并生成关节补片与 attachments 配置草案。
 
@@ -37,8 +37,7 @@ param(
     [string]$OutSubDir  = 'images_bleed',
     [int]$NeckBleed  = 16,
     [int]$ElbowBleed = 41,
-    [int]$KneeBleed  = 44,
-    [switch]$SkipPatches
+    [int]$KneeBleed  = 44
 )
 
 $ErrorActionPreference = 'Stop'
@@ -65,7 +64,8 @@ Add-Type -TypeDefinition (Get-Content (Join-Path $toolsDir 'Rebleed.cs.txt') -Ra
 
 # ---------------------------------------------------------------------------
 # 1. 事实表：各切片在原画中的裁切矩形，以及需要外扩的边
-#    矩形与方向来自文档 4.2.1 的实测结果
+#    外扩只能拿「自己这张图」的像素。肘部往外的区域在原画里属于小臂，
+#    上臂若向肘端外扩，会把小臂的像素和描边复制进来，转开时出现双层轮廓（锯齿）。
 # ---------------------------------------------------------------------------
 $parts = @(
     @{ File = 'head.png';            X = 569;  Y = 55;   W = 419; H = 399; PivotX = 0.5; PivotY = 1.0; Edge = $null;   Bleed = 0 },
@@ -80,16 +80,10 @@ $parts = @(
     @{ File = 'leg_right_lower.png'; X = 594;  Y = 1456; W = 160; H = 512; PivotX = 0.5; PivotY = 0.0;      Edge = 'top';   Bleed = $KneeBleed }
 )
 
-# 2. 补片：原画里被遮挡、无法重切的两个关节。
-#    直接从「手臂/大腿自己的切片」里切一角（不是从原画切），保证补片的 alpha
-#    是原切片 alpha 的子集 —— 静止姿态下被原图完全盖住，不会露出轮廓；
-#    骨骼转开后才露出来补住空洞。Offset 已按「挂在 body 上、静止时与原图重合」换算。
-$patches = @(
-    @{ File = 'patch_shoulder_l.png'; Name = '肩部补片（画面左侧）'; SrcFile = 'arm_right_upper.png'; SrcX = 169; SrcY = 0; W = 150; H = 147; PivotX = 1.0; PivotY = 0.5; OffsetX = -29.47; OffsetY = -127.6;  Z = 21 },
-    @{ File = 'patch_shoulder_r.png'; Name = '肩部补片（画面右侧）'; SrcFile = 'arm_left_upper.png';  SrcX = 0;   SrcY = 0; W = 150; H = 142; PivotX = 0.0; PivotY = 0.5; OffsetX = 29.04;  OffsetY = -126.85; Z = 22 },
-    @{ File = 'patch_hip_l.png';      Name = '髋部补片（画面左侧）'; SrcFile = 'leg_right_upper.png'; SrcX = 0;   SrcY = 0; W = 128; H = 70;  PivotX = 0.5; PivotY = 0.0; OffsetX = -19.4;  OffsetY = 3.46;    Z = 9 },
-    @{ File = 'patch_hip_r.png';      Name = '髋部补片（画面右侧）'; SrcFile = 'leg_left_upper.png';  SrcX = 0;   SrcY = 0; W = 128; H = 70;  PivotX = 0.5; PivotY = 0.0; OffsetX = 19.4;   OffsetY = 3.89;    Z = 9 }
-)
+# 2. 不再生成关节补片
+#    曾用「静态补片」（从切片切一角挂在 body 上）去填抬手后露出的空洞，
+#    但补片不跟随骨骼旋转，手臂一转就在原位置留下一份旧轮廓，表现为双层描边/锯齿。
+#    收益只在极小角度成立，副作用一直存在，已整体移除。
 
 # ---------------------------------------------------------------------------
 # 3. 准备
@@ -176,21 +170,7 @@ foreach ($p in $parts) {
 }
 
 # ---------------------------------------------------------------------------
-# 6. 补片（占位色块，后续可换成手绘）
-# ---------------------------------------------------------------------------
-if (-not $SkipPatches) {
-    Write-Host ""
-    Write-Host "补片（从对应切片内部切角，alpha 不超出原图）：" -ForegroundColor Cyan
-    foreach ($q in $patches) {
-        $src = [RebleedImage]::Load((Join-Path $outDir $q.SrcFile))
-        $img = [Rebleed]::Crop($src, $q.SrcX, $q.SrcY, $q.W, $q.H)
-        $img.Save((Join-Path $outDir $q.File), $dpi)
-        Write-Host ("  {0,-24} {1} x {2}  <= {3} ({4},{5})" -f $q.File, $q.W, $q.H, $q.SrcFile, $q.SrcX, $q.SrcY)
-    }
-}
-
-# ---------------------------------------------------------------------------
-# 7. 生成 attachments 草案（资源路径按最终的 images/ 写）
+# 6. 生成 attachments 草案（资源路径按最终的 images/ 写）
 # ---------------------------------------------------------------------------
 $inv = [System.Globalization.CultureInfo]::InvariantCulture
 $manifest = Get-Content $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -232,24 +212,6 @@ foreach ($a in $manifest.attachments) {
         ('      "visible": {0}' -f $vis)
         '    }'
     )) -join "`r`n")
-}
-
-if (-not $SkipPatches) {
-    foreach ($q in $patches) {
-        $id = [System.IO.Path]::GetFileNameWithoutExtension($q.File)
-        $entries.Add((@(
-            '    {'
-            ('      "id": "{0}",' -f $id)
-            '      "boneId": "body",'
-            ('      "name": "{0}",' -f $q.Name)
-            ('      "resource": "images/{0}",' -f $q.File)
-            ('      "pivot": [{0}, {1}],' -f $q.PivotX, $q.PivotY)
-            ('      "offset": [{0}, {1}],' -f $q.OffsetX, $q.OffsetY)
-            ('      "zOrder": {0},' -f $q.Z)
-            '      "visible": true'
-            '    }'
-        )) -join "`r`n")
-    }
 }
 
 [void]$sb.AppendLine(($entries -join (",`r`n")))
