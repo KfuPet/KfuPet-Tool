@@ -625,7 +625,7 @@ namespace KfuPet_Tool.ViewModels
         {
             if (!IsConnected) return;
 
-            var result = MessageBox.Show("确定要恢复所有骨骼到默认状态吗？", "确认", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var result = MessageBox.Show("确定要恢复所有骨骼和桌宠背景到默认状态吗？", "确认", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (result != MessageBoxResult.Yes) return;
 
             try
@@ -638,8 +638,12 @@ namespace KfuPet_Tool.ViewModels
                 }
 
                 await RefreshAllWorldPositionsAsync();
+
+                // 背景色也属于调试状态，随“恢复全部”一起恢复透明
+                ResetBackgroundColorCommand.Execute(null);
+
                 RaisePreviewUpdated();
-                Log("已恢复所有骨骼到默认状态");
+                Log("已恢复所有骨骼和桌宠背景到默认状态");
             }
             catch (Exception ex)
             {
@@ -924,7 +928,11 @@ namespace KfuPet_Tool.ViewModels
             try
             {
                 var ok = await Task.Run(() => _pipeClient.SetBackgroundColor(value));
-                Log(ok ? $"已设置桌宠背景色：{value}" : "设置桌宠背景色失败");
+                Log(ok
+                    ? string.Equals(value, "Transparent", StringComparison.OrdinalIgnoreCase)
+                        ? "已恢复桌宠透明背景"
+                        : $"已设置桌宠背景色：{value}"
+                    : "设置桌宠背景色失败");
             }
             catch (Exception ex)
             {
